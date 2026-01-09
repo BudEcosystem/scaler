@@ -16,6 +16,7 @@ rules:
   - ""
   resources:
   - pods
+  - services
   verbs:
   - create
   - delete
@@ -329,6 +330,7 @@ rules:
   - scaler.bud.studio
   resources:
   - budaiscalers
+  - disaggregatedservices
   verbs:
   - create
   - delete
@@ -341,12 +343,14 @@ rules:
   - scaler.bud.studio
   resources:
   - budaiscalers/finalizers
+  - disaggregatedservices/finalizers
   verbs:
   - update
 - apiGroups:
   - scaler.bud.studio
   resources:
   - budaiscalers/status
+  - disaggregatedservices/status
   verbs:
   - get
   - patch

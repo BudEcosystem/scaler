@@ -1,0 +1,89 @@
+# Example: BudAIScaler for DisaggregatedService roles
+# This creates separate scalers for each role in a DisaggregatedService
+---
+apiVersion: scaler.bud.studio/v1alpha1
+kind: BudAIScaler
+metadata:
+  name: embedding-inference-scaler
+spec:
+  # Target the DisaggregatedService
+  scaleTargetRef:
+    apiVersion: scaler.bud.studio/v1alpha1
+    kind: DisaggregatedService
+    name: test-embedding
+  # Select the specific role to scale
+  subTargetSelector:
+    roleName: inference
+
+  minReplicas: 1
+  maxReplicas: 10
+  scalingStrategy: BudScaler
+
+  metricsSources:
+    - metricSourceType: pod
+      targetMetric: queue_depth
+      targetValue: "5"
+      path: /metrics
+      port: "8000"
+
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Percent
+          value: 100
+          periodSeconds: 15
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Percent
+          value: 50
+          periodSeconds: 60
+---
+apiVersion: scaler.bud.studio/v1alpha1
+kind: BudAIScaler
+metadata:
+  name: embedding-tokenizer-scaler
+spec:
+  scaleTargetRef:
+    apiVersion: scaler.bud.studio/v1alpha1
+    kind: DisaggregatedService
+    name: test-embedding
+  subTargetSelector:
+    roleName: tokenizer
+
+  minReplicas: 2
+  maxReplicas: 20
+  scalingStrategy: BudScaler
+
+  metricsSources:
+    - metricSourceType: resource
+      targetMetric: cpu
+      targetValue: "70"
+
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+    scaleDown:
+      stabilizationWindowSeconds: 300
+---
+apiVersion: scaler.bud.studio/v1alpha1
+kind: BudAIScaler
+metadata:
+  name: embedding-router-scaler
+spec:
+  scaleTargetRef:
+    apiVersion: scaler.bud.studio/v1alpha1
+    kind: DisaggregatedService
+    name: test-embedding
+  subTargetSelector:
+    roleName: router
+
+  minReplicas: 1
+  maxReplicas: 5
+  scalingStrategy: BudScaler
+
+  metricsSources:
+    - metricSourceType: resource
+      targetMetric: cpu
+      targetValue: "80"

@@ -1,0 +1,175 @@
+apiVersion: scaler.bud.studio/v1alpha1
+kind: DisaggregatedService
+metadata:
+  name: bge-embedding-pipeline
+  namespace: default
+spec:
+  serviceType: Embedding
+
+  roles:
+    # Rust batching router - handles request batching and routing
+    - name: router
+      roleType: Router
+      replicas: 2
+      minReplicas: 1
+      maxReplicas: 5
+      template:
+        metadata:
+          labels:
+            app: bge-embedding
+            role: router
+        spec:
+          containers:
+            - name: router
+              image: nginx:latest  # Placeholder - replace with actual router image
+              ports:
+                - containerPort: 8080
+                  name: http
+                - containerPort: 9090
+                  name: metrics
+              env:
+                - name: TOKENIZER_ENDPOINT
+                  value: "dns:///bge-embedding-pipeline-tokenizer-headless:50051"
+                - name: INFERENCE_ENDPOINT
+                  value: "dns:///bge-embedding-pipeline-inference-headless:50052"
+                - name: TOKENIZER_BATCH_SIZE
+                  value: "512"
+                - name: INFERENCE_BATCH_SIZE
+                  value: "512"
+              resources:
+                requests:
+                  cpu: "500m"
+                  memory: "256Mi"
+                limits:
+                  cpu: "2"
+                  memory: "1Gi"
+      service:
+        type: ClusterIP
+        ports:
+          - port: 8080
+            targetPort: 8080
+            name: http
+      scalingConfig:
+        metricsPort: 9090
+        primaryMetric: "requests_per_second"
+        targetUtilization: "1000"
+
+    # CPU tokenizers - handle text tokenization
+    - name: tokenizer
+      roleType: Tokenizer
+      replicas: 3
+      minReplicas: 2
+      maxReplicas: 20
+      template:
+        metadata:
+          labels:
+            app: bge-embedding
+            role: tokenizer
+        spec:
+          containers:
+            - name: tokenizer
+              image: nginx:latest  # Placeholder - replace with actual tokenizer image
+              ports:
+                - containerPort: 50051
+                  name: grpc
+              resources:
+                requests:
+                  cpu: "1"
+                  memory: "2Gi"
+                limits:
+                  cpu: "2"
+                  memory: "4Gi"
+      service:
+        headless: true
+        ports:
+          - port: 50051
+            targetPort: 50051
+            name: grpc
+      scalingConfig:
+        primaryMetric: "cpu"
+        targetUtilization: "70"
+        coldStartDuration: "10s"
+      dependsOn: []
+
+    # GPU inference - run embedding model
+    - name: inference
+      roleType: Inference
+      replicas: 1
+      minReplicas: 1
+      maxReplicas: 4
+      template:
+        metadata:
+          labels:
+            app: bge-embedding
+            role: inference
+        spec:
+          containers:
+            - name: inference
+              image: nginx:latest  # Placeholder - replace with actual inference image
+              ports:
+                - containerPort: 50052
+                  name: grpc
+                - containerPort: 9091
+                  name: metrics
+              env:
+                - name: MODEL_ID
+                  value: "BAAI/bge-large-en-v1.5"
+              resources:
+                requests:
+                  cpu: "1"
+                  memory: "4Gi"
+                limits:
+                  cpu: "2"
+                  memory: "8Gi"
+      service:
+        headless: true
+        ports:
+          - port: 50052
+            targetPort: 50052
+            name: grpc
+      scalingConfig:
+        metricsPort: 9091
+        primaryMetric: "gpu_memory_utilization"
+        targetUtilization: "80"
+        coldStartDuration: "60s"
+      dependsOn:
+        - tokenizer
+
+  routing:
+    mode: Sequential
+    entryPoint: router
+    pipeline:
+      - router
+      - tokenizer
+      - inference
+    loadBalancing:
+      strategy: RoundRobin
+      dnsBased: true
+
+  coordination:
+    scalingOrder:
+      scaleUp:
+        - tokenizer
+        - inference
+        - router
+      scaleDown:
+        - router
+        - inference
+        - tokenizer
+      delayBetweenRoles: "30s"
+    ratioEnforcement:
+      enabled: true
+      ratios:
+        "tokenizer:inference": "3:1"
+      tolerance: 25
+    backpressureHandling:
+      mode: Propagate
+      queueDepthThreshold: 100
+      upstreamScalingPause: true
+
+  updateStrategy:
+    type: Sequential
+    order:
+      - inference
+      - tokenizer
+      - router

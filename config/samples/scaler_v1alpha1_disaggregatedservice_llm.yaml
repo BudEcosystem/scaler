@@ -1,0 +1,126 @@
+apiVersion: scaler.bud.studio/v1alpha1
+kind: DisaggregatedService
+metadata:
+  name: llama-70b-pd
+  namespace: default
+spec:
+  serviceType: LLM
+
+  roles:
+    # Prefill workers - compute-bound, smaller TP
+    - name: prefill
+      roleType: Prefill
+      replicas: 2
+      minReplicas: 1
+      maxReplicas: 8
+      template:
+        metadata:
+          labels:
+            app: llama-70b
+            role: prefill
+        spec:
+          containers:
+            - name: vllm
+              image: vllm/vllm-openai:latest
+              args:
+                - --model=meta-llama/Llama-3-70B-Instruct
+                - --tensor-parallel-size=4
+                - --port=8000
+              ports:
+                - containerPort: 8000
+                  name: http
+              resources:
+                requests:
+                  cpu: "4"
+                  memory: "32Gi"
+                limits:
+                  cpu: "8"
+                  memory: "64Gi"
+      service:
+        headless: true
+        ports:
+          - port: 8000
+            targetPort: 8000
+            name: http
+      scalingConfig:
+        metricsPort: 8000
+        metricsPath: "/metrics"
+        primaryMetric: "vllm:num_requests_waiting"
+        targetUtilization: "10"
+        coldStartDuration: "180s"
+      dependsOn: []
+
+    # Decode workers - memory-bound, larger TP
+    - name: decode
+      roleType: Decode
+      replicas: 1
+      minReplicas: 1
+      maxReplicas: 4
+      template:
+        metadata:
+          labels:
+            app: llama-70b
+            role: decode
+        spec:
+          containers:
+            - name: vllm
+              image: vllm/vllm-openai:latest
+              args:
+                - --model=meta-llama/Llama-3-70B-Instruct
+                - --tensor-parallel-size=8
+                - --port=8000
+              ports:
+                - containerPort: 8000
+                  name: http
+              resources:
+                requests:
+                  cpu: "8"
+                  memory: "64Gi"
+                limits:
+                  cpu: "16"
+                  memory: "128Gi"
+      service:
+        headless: true
+        ports:
+          - port: 8000
+            targetPort: 8000
+            name: http
+      scalingConfig:
+        metricsPort: 8000
+        metricsPath: "/metrics"
+        primaryMetric: "vllm:gpu_cache_usage_perc"
+        targetUtilization: "85"
+        coldStartDuration: "300s"
+      dependsOn:
+        - prefill
+
+  routing:
+    mode: Sequential
+    pipeline:
+      - prefill
+      - decode
+    loadBalancing:
+      strategy: PrefixAware
+
+  coordination:
+    scalingOrder:
+      scaleUp:
+        - decode
+        - prefill
+      scaleDown:
+        - prefill
+        - decode
+    ratioEnforcement:
+      enabled: true
+      ratios:
+        "prefill:decode": "2:1"
+      tolerance: 30
+    backpressureHandling:
+      mode: Propagate
+      upstreamScalingPause: true
+
+  updateStrategy:
+    type: Sequential
+    order:
+      - decode
+      - prefill

@@ -32,6 +32,13 @@ import (
 	scalerv1alpha1 "github.com/BudEcosystem/scaler/api/scaler/v1alpha1"
 )
 
+const (
+	// DisaggregatedServiceKind is the Kind for DisaggregatedService resources
+	DisaggregatedServiceKind = "DisaggregatedService"
+	// DisaggregatedServiceAPIVersion is the API version for DisaggregatedService
+	DisaggregatedServiceAPIVersion = "scaler.bud.studio/v1alpha1"
+)
+
 // Scale represents the scale subresource.
 type Scale struct {
 	metav1.TypeMeta   `json:",inline"`
@@ -84,6 +91,8 @@ func (w *WorkloadScale) GetScale(ctx context.Context, scaler *scalerv1alpha1.Bud
 		return w.getStatefulSetScale(ctx, scaler.Namespace, targetRef.Name)
 	case "ReplicaSet":
 		return w.getReplicaSetScale(ctx, scaler.Namespace, targetRef.Name)
+	case DisaggregatedServiceKind:
+		return w.getDisaggregatedServiceScale(ctx, scaler)
 	default:
 		// Try to get scale using the generic scale subresource
 		return w.getGenericScale(ctx, scaler)
@@ -104,6 +113,8 @@ func (w *WorkloadScale) SetScale(ctx context.Context, scaler *scalerv1alpha1.Bud
 		return w.setStatefulSetScale(ctx, scaler.Namespace, targetRef.Name, replicas)
 	case "ReplicaSet":
 		return w.setReplicaSetScale(ctx, scaler.Namespace, targetRef.Name, replicas)
+	case DisaggregatedServiceKind:
+		return w.setDisaggregatedServiceScale(ctx, scaler, replicas)
 	default:
 		return w.setGenericScale(ctx, scaler, replicas)
 	}
@@ -250,6 +261,108 @@ func (w *WorkloadScale) setReplicaSetScale(ctx context.Context, namespace, name 
 	return w.client.Update(ctx, rs)
 }
 
+// getDisaggregatedServiceScale gets the scale for a DisaggregatedService.
+// When SubTargetSelector.RoleName is specified, it returns the scale for that specific role.
+// Otherwise, it returns an error as a role must be specified.
+func (w *WorkloadScale) getDisaggregatedServiceScale(ctx context.Context, scaler *scalerv1alpha1.BudAIScaler) (*Scale, error) {
+	targetRef := scaler.Spec.ScaleTargetRef
+
+	// Validate that a role is specified
+	if scaler.Spec.SubTargetSelector == nil || scaler.Spec.SubTargetSelector.RoleName == "" {
+		return nil, fmt.Errorf("subTargetSelector.roleName is required when targeting DisaggregatedService %s", targetRef.Name)
+	}
+
+	roleName := scaler.Spec.SubTargetSelector.RoleName
+
+	// Fetch the DisaggregatedService
+	ds := &scalerv1alpha1.DisaggregatedService{}
+	err := w.client.Get(ctx, types.NamespacedName{Namespace: scaler.Namespace, Name: targetRef.Name}, ds)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get DisaggregatedService %s: %w", targetRef.Name, err)
+	}
+
+	// Find the role
+	role := ds.Spec.GetRole(roleName)
+	if role == nil {
+		return nil, fmt.Errorf("role %s not found in DisaggregatedService %s", roleName, targetRef.Name)
+	}
+
+	// Get the deployment name for this role
+	deploymentName := fmt.Sprintf("%s-%s", ds.Name, roleName)
+
+	// Fetch the role's deployment
+	deployment := &appsv1.Deployment{}
+	err = w.client.Get(ctx, types.NamespacedName{Namespace: scaler.Namespace, Name: deploymentName}, deployment)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get deployment %s for role %s: %w", deploymentName, roleName, err)
+	}
+
+	selector, err := metav1.LabelSelectorAsSelector(deployment.Spec.Selector)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse selector: %w", err)
+	}
+
+	return &Scale{
+		ObjectMeta: deployment.ObjectMeta,
+		Spec: ScaleSpec{
+			Replicas: *deployment.Spec.Replicas,
+		},
+		Status: ScaleStatus{
+			Replicas: deployment.Status.Replicas,
+			Selector: selector.String(),
+		},
+	}, nil
+}
+
+// setDisaggregatedServiceScale sets the scale for a role in a DisaggregatedService.
+// It updates both the role's deployment and the DisaggregatedService spec.
+func (w *WorkloadScale) setDisaggregatedServiceScale(ctx context.Context, scaler *scalerv1alpha1.BudAIScaler, replicas int32) error {
+	targetRef := scaler.Spec.ScaleTargetRef
+
+	// Validate that a role is specified
+	if scaler.Spec.SubTargetSelector == nil || scaler.Spec.SubTargetSelector.RoleName == "" {
+		return fmt.Errorf("subTargetSelector.roleName is required when targeting DisaggregatedService %s", targetRef.Name)
+	}
+
+	roleName := scaler.Spec.SubTargetSelector.RoleName
+
+	// Fetch the DisaggregatedService
+	ds := &scalerv1alpha1.DisaggregatedService{}
+	err := w.client.Get(ctx, types.NamespacedName{Namespace: scaler.Namespace, Name: targetRef.Name}, ds)
+	if err != nil {
+		return fmt.Errorf("failed to get DisaggregatedService %s: %w", targetRef.Name, err)
+	}
+
+	// Find and update the role spec
+	roleFound := false
+	for i := range ds.Spec.Roles {
+		if ds.Spec.Roles[i].Name == roleName {
+			roleFound = true
+			currentReplicas := ds.Spec.Roles[i].GetReplicas()
+			if currentReplicas == replicas {
+				return nil // No change needed
+			}
+
+			klog.V(4).InfoS("Scaling DisaggregatedService role",
+				"disaggregatedService", targetRef.Name,
+				"role", roleName,
+				"namespace", scaler.Namespace,
+				"from", currentReplicas,
+				"to", replicas)
+
+			ds.Spec.Roles[i].Replicas = &replicas
+			break
+		}
+	}
+
+	if !roleFound {
+		return fmt.Errorf("role %s not found in DisaggregatedService %s", roleName, targetRef.Name)
+	}
+
+	// Update the DisaggregatedService - the controller will reconcile the deployment
+	return w.client.Update(ctx, ds)
+}
+
 // getGenericScale tries to get scale using the autoscaling/v1 Scale subresource.
 func (w *WorkloadScale) getGenericScale(ctx context.Context, scaler *scalerv1alpha1.BudAIScaler) (*Scale, error) {
 	// This is a simplified implementation
@@ -281,6 +394,8 @@ func (w *WorkloadScale) GetTargetGVR(scaler *scalerv1alpha1.BudAIScaler) (schema
 		resource = "statefulsets"
 	case "ReplicaSet":
 		resource = "replicasets"
+	case DisaggregatedServiceKind:
+		resource = "disaggregatedservices"
 	default:
 		// Use lowercase plural as a guess
 		resource = fmt.Sprintf("%ss", targetRef.Kind)

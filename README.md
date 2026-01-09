@@ -24,6 +24,75 @@
 - **Prometheus** - Direct PromQL queries
 - **Inference Engines** - Native support for vLLM, TGI, SGLang, Triton
 
+### Disaggregated Service Deployments
+
+Deploy and scale multi-role inference pipelines with independent scaling per role:
+
+```yaml
+apiVersion: scaler.bud.studio/v1alpha1
+kind: DisaggregatedService
+metadata:
+  name: embedding-pipeline
+spec:
+  serviceType: Embedding
+  roles:
+    - name: router
+      roleType: Router
+      replicas: 1
+      template:
+        spec:
+          containers:
+            - name: router
+              image: nginx:alpine
+    - name: tokenizer
+      roleType: Tokenizer
+      replicas: 2
+      template:
+        spec:
+          containers:
+            - name: tokenizer
+              image: nginx:alpine
+    - name: inference
+      roleType: Inference
+      replicas: 3
+      dependsOn: [tokenizer]
+      template:
+        spec:
+          containers:
+            - name: inference
+              image: nginx:alpine
+```
+
+**Supported Service Types:**
+- `Embedding` - Disaggregated embedding models (Router → Tokenizer → Inference)
+- `PrefillDecode` - LLM P/D disaggregation (Prefill → Decode)
+- `Custom` - Custom multi-role deployments
+
+**Per-Role Autoscaling:**
+
+Each role can have its own BudAIScaler with independent scaling policies:
+
+```yaml
+apiVersion: scaler.bud.studio/v1alpha1
+kind: BudAIScaler
+metadata:
+  name: inference-scaler
+spec:
+  scaleTargetRef:
+    apiVersion: scaler.bud.studio/v1alpha1
+    kind: DisaggregatedService
+    name: embedding-pipeline
+  subTargetSelector:
+    roleName: inference  # Target specific role
+  minReplicas: 1
+  maxReplicas: 10
+  scalingStrategy: BudScaler
+  metricsSources:
+    - metricSourceType: pod
+      targetMetric: queue_depth
+      targetValue: "5"
+```
+
 ### Adaptive Learning System
 
 The BudAIScaler includes an adaptive learning system that improves scaling decisions over time:
@@ -129,6 +198,7 @@ helm install scaler oci://ghcr.io/budecosystem/charts/scaler \
 # Verify installation
 kubectl get pods -n scaler-system
 kubectl get crd budaiscalers.scaler.bud.studio
+kubectl get crd disaggregatedservices.scaler.bud.studio
 ```
 
 #### Using Kustomize
@@ -403,11 +473,20 @@ metricsSources:
 │  └─────────────────────────────────────────────────────────────────┘│
 └─────────────────────────────────────────────────────────────────────┘
                               │
-                              ▼
-              ┌───────────────────────────────┐
-              │     Target Workload           │
-              │  (Deployment/StatefulSet)     │
-              └───────────────────────────────┘
+          ┌───────────────────┼───────────────────┐
+          ▼                   ▼                   ▼
+┌──────────────────┐ ┌──────────────────┐ ┌──────────────────────────┐
+│  Target Workload │ │  Target Workload │ │   DisaggregatedService   │
+│   (Deployment)   │ │  (StatefulSet)   │ │   (Multi-Role Pipeline)  │
+└──────────────────┘ └──────────────────┘ ├──────────────────────────┤
+                                          │ ┌────────┐ ┌───────────┐ │
+                                          │ │ Router │→│ Tokenizer │ │
+                                          │ └────────┘ └─────┬─────┘ │
+                                          │                  ▼       │
+                                          │            ┌───────────┐ │
+                                          │            │ Inference │ │
+                                          │            └───────────┘ │
+                                          └──────────────────────────┘
 ```
 
 ## Documentation
@@ -421,11 +500,17 @@ For detailed documentation, see the [docs](docs/) directory:
 
 See the [config/samples](config/samples/) directory for complete examples:
 
+**BudAIScaler:**
 - `scaler_v1alpha1_budaiscaler_hpa.yaml` - HPA strategy
 - `scaler_v1alpha1_budaiscaler_kpa.yaml` - KPA strategy
 - `scaler_v1alpha1_budaiscaler_vllm.yaml` - vLLM scaling
 - `scaler_v1alpha1_budaiscaler_tgi.yaml` - TGI scaling
 - `scaler_v1alpha1_budaiscaler_full.yaml` - Full configuration with all features
+
+**DisaggregatedService:**
+- `scaler_v1alpha1_disaggregatedservice_minimal.yaml` - Minimal embedding pipeline
+- `scaler_v1alpha1_disaggregatedservice_embedding.yaml` - Full embedding deployment
+- `scaler_v1alpha1_budaiscaler_disaggregatedservice.yaml` - Per-role autoscaling
 
 ## E2E Testing
 
@@ -541,7 +626,14 @@ make run
   - [x] Budget constraints (hourly, daily)
   - [ ] Cloud pricing integration (AWS, GCP, Azure)
   - [ ] Spot instance optimization
-- [ ] **Phase 7: Multi-Cluster Support**
+- [x] **Phase 7: Disaggregated Service Deployments**
+  - [x] DisaggregatedService CRD for multi-role pipelines
+  - [x] Per-role autoscaling with BudAIScaler
+  - [x] Embedding pipeline support (Router → Tokenizer → Inference)
+  - [x] Role dependency management
+  - [ ] LLM Prefill/Decode disaggregation
+  - [ ] Cross-role coordination policies
+- [ ] **Phase 8: Multi-Cluster Support**
   - [ ] Cross-cluster metrics aggregation
   - [ ] Federated scaling decisions
 

@@ -222,6 +222,8 @@ func (r *BudAIScalerReconciler) validateScaler(scaler *scalerv1alpha1.BudAIScale
 
 // checkConflicts checks if another scaler is targeting the same workload.
 func (r *BudAIScalerReconciler) checkConflicts(ctx context.Context, scaler *scalerv1alpha1.BudAIScaler) error {
+	logger := log.FromContext(ctx)
+
 	// List all BudAIScalers in the namespace
 	scalers := &scalerv1alpha1.BudAIScalerList{}
 	if err := r.List(ctx, scalers, client.InNamespace(scaler.Namespace)); err != nil {
@@ -236,6 +238,34 @@ func (r *BudAIScalerReconciler) checkConflicts(ctx context.Context, scaler *scal
 		// Check if targeting the same workload
 		if other.Spec.ScaleTargetRef.Kind == scaler.Spec.ScaleTargetRef.Kind &&
 			other.Spec.ScaleTargetRef.Name == scaler.Spec.ScaleTargetRef.Name {
+
+			// For DisaggregatedService, check if targeting different roles
+			if scaler.Spec.ScaleTargetRef.Kind == "DisaggregatedService" {
+				scalerRole := ""
+				otherRole := ""
+				if scaler.Spec.SubTargetSelector != nil {
+					scalerRole = scaler.Spec.SubTargetSelector.RoleName
+				}
+				if other.Spec.SubTargetSelector != nil {
+					otherRole = other.Spec.SubTargetSelector.RoleName
+				}
+
+				logger.V(1).Info("Checking conflict for DisaggregatedService",
+					"scaler", scaler.Name,
+					"other", other.Name,
+					"scalerRole", scalerRole,
+					"otherRole", otherRole)
+
+				// If both have subTargetSelector with different role names, no conflict
+				if scalerRole != "" && otherRole != "" && scalerRole != otherRole {
+					// Different roles, no conflict
+					logger.V(1).Info("No conflict - different roles",
+						"scaler", scaler.Name,
+						"other", other.Name)
+					continue
+				}
+			}
+
 			return fmt.Errorf("conflict: BudAIScaler %s is already targeting %s/%s",
 				other.Name, scaler.Spec.ScaleTargetRef.Kind, scaler.Spec.ScaleTargetRef.Name)
 		}

@@ -140,8 +140,8 @@ spec:
                           maxStartingPodPercent:
                             description: |-
                               MaxStartingPodPercent is the maximum percentage of total pods that can
-                              be in starting state before gating scale-up.
-                              Set to 0 to disable. Default: 0 (disabled)
+                              be in starting state before gating scale-up. Set to 0 to disable.
+                              Default: 50 (gate scale-up if more than 50% of pods are starting)
                             format: int32
                             maximum: 100
                             minimum: 0
@@ -149,8 +149,8 @@ spec:
                           maxStartingPods:
                             description: |-
                               MaxStartingPods is the maximum number of starting pods allowed before
-                              gating further scale-up operations. Set to 0 to disable the gate.
-                              Default: 0 (disabled)
+                              gating further scale-up operations. Set to 0 to disable this gate.
+                              Default: 0 (disabled, uses MaxStartingPodPercent instead)
                             format: int32
                             minimum: 0
                             type: integer
@@ -242,8 +242,8 @@ spec:
                           maxStartingPodPercent:
                             description: |-
                               MaxStartingPodPercent is the maximum percentage of total pods that can
-                              be in starting state before gating scale-up.
-                              Set to 0 to disable. Default: 0 (disabled)
+                              be in starting state before gating scale-up. Set to 0 to disable.
+                              Default: 50 (gate scale-up if more than 50% of pods are starting)
                             format: int32
                             maximum: 100
                             minimum: 0
@@ -251,8 +251,8 @@ spec:
                           maxStartingPods:
                             description: |-
                               MaxStartingPods is the maximum number of starting pods allowed before
-                              gating further scale-up operations. Set to 0 to disable the gate.
-                              Default: 0 (disabled)
+                              gating further scale-up operations. Set to 0 to disable this gate.
+                              Default: 0 (disabled, uses MaxStartingPodPercent instead)
                             format: int32
                             minimum: 0
                             type: integer
