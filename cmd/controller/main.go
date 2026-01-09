@@ -34,6 +34,7 @@ import (
 
 	scalerv1alpha1 "github.com/BudEcosystem/scaler/api/scaler/v1alpha1"
 	"github.com/BudEcosystem/scaler/pkg/controller/budaiscaler"
+	"github.com/BudEcosystem/scaler/pkg/controller/disaggregatedservice"
 )
 
 var (
@@ -95,6 +96,16 @@ func main() {
 
 	if err = reconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to setup BudAIScaler controller")
+		os.Exit(1)
+	}
+
+	// Create the DisaggregatedService controller
+	dsReconciler := disaggregatedservice.NewDisaggregatedServiceReconciler(
+		mgr.GetClient(),
+		mgr.GetScheme(),
+	)
+	if err = dsReconciler.SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "unable to setup DisaggregatedService controller")
 		os.Exit(1)
 	}
 

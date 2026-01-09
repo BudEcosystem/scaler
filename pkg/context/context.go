@@ -214,7 +214,7 @@ func NewBaseScalingContext() ScalingContext {
 		startingPodWeight:     DefaultStartingPodWeight,
 		maxStartingPods:       DefaultMaxStartingPods,
 		maxStartingPodPercent: DefaultMaxStartingPodPercent,
-		bypassGateOnPanic:     DefaultBypassGateOnPanic
+		bypassGateOnPanic:     DefaultBypassGateOnPanic,
 	}
 }
 

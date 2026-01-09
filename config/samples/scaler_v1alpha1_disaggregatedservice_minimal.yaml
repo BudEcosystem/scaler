@@ -1,0 +1,84 @@
+apiVersion: scaler.bud.studio/v1alpha1
+kind: DisaggregatedService
+metadata:
+  name: test-embedding
+  namespace: default
+spec:
+  serviceType: Embedding
+
+  roles:
+    - name: router
+      roleType: Router
+      replicas: 1
+      template:
+        metadata:
+          labels:
+            app: test-embedding
+            role: router
+        spec:
+          containers:
+            - name: router
+              image: nginx:latest
+              ports:
+                - containerPort: 80
+                  name: http
+      service:
+        type: ClusterIP
+        ports:
+          - port: 80
+            targetPort: 80
+            name: http
+
+    - name: tokenizer
+      roleType: Tokenizer
+      replicas: 2
+      template:
+        metadata:
+          labels:
+            app: test-embedding
+            role: tokenizer
+        spec:
+          containers:
+            - name: tokenizer
+              image: nginx:latest
+              ports:
+                - containerPort: 80
+                  name: http
+      service:
+        headless: true
+        ports:
+          - port: 80
+            targetPort: 80
+            name: http
+
+    - name: inference
+      roleType: Inference
+      replicas: 1
+      template:
+        metadata:
+          labels:
+            app: test-embedding
+            role: inference
+        spec:
+          containers:
+            - name: inference
+              image: nginx:latest
+              ports:
+                - containerPort: 80
+                  name: http
+      service:
+        headless: true
+        ports:
+          - port: 80
+            targetPort: 80
+            name: http
+      dependsOn:
+        - tokenizer
+
+  routing:
+    mode: Sequential
+    entryPoint: router
+    pipeline:
+      - router
+      - tokenizer
+      - inference
