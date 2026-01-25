@@ -110,6 +110,10 @@ const (
 	// ActivationScaleAnnotation defines the minimum non-zero scale.
 	// Value format: integer (e.g., "1", "2").
 	ActivationScaleAnnotation = AnnotationPrefix + "activation-scale"
+
+	// ScaleToZeroGraceAnnotation defines the grace period before scaling to zero.
+	// Value format: duration string (e.g., "5m", "300s").
+	ScaleToZeroGraceAnnotation = AnnotationPrefix + "scale-to-zero-grace"
 )
 
 // Label constants.

@@ -38,6 +38,7 @@ const (
 	DefaultPanicWindow              = 60 * time.Second
 	DefaultStableWindow             = 180 * time.Second
 	DefaultActivationScale          = int32(1)
+	DefaultScaleToZeroGrace         = 5 * time.Minute
 
 	// Starting pods defaults - enabled by default for LLM workloads with long cold starts
 	DefaultStartingPodWeight     = 0.5 // Count starting pods as 50% capacity
@@ -79,6 +80,7 @@ type ScalingContext interface {
 	// Scale-to-zero configuration
 	GetScaleToZero() bool
 	GetActivationScale() int32
+	GetScaleToZeroGrace() time.Duration
 
 	// Per-metric target values
 	GetTargetValueForMetric(metricName string) (float64, bool)
@@ -147,8 +149,9 @@ type baseScalingContext struct {
 	inPanicMode    bool
 
 	// Scale-to-zero
-	scaleToZero     bool
-	activationScale int32
+	scaleToZero      bool
+	activationScale  int32
+	scaleToZeroGrace time.Duration
 
 	// Per-metric targets
 	metricTargets map[string]float64
@@ -214,7 +217,7 @@ func NewBaseScalingContext() ScalingContext {
 		startingPodWeight:     DefaultStartingPodWeight,
 		maxStartingPods:       DefaultMaxStartingPods,
 		maxStartingPodPercent: DefaultMaxStartingPodPercent,
-		bypassGateOnPanic:     DefaultBypassGateOnPanic
+		bypassGateOnPanic:     DefaultBypassGateOnPanic,
 	}
 }
 
@@ -322,6 +325,19 @@ func NewScalingContextFromScaler(scaler *scalerv1alpha1.BudAIScaler) ScalingCont
 		}
 	}
 
+	// Parse scale-to-zero configuration from CRD (takes precedence over annotations)
+	if scaler.Spec.ScaleToZeroConfig != nil {
+		if scaler.Spec.ScaleToZeroConfig.Enabled {
+			ctx.scaleToZero = true
+		}
+		if scaler.Spec.ScaleToZeroConfig.ActivationScale != nil {
+			ctx.activationScale = *scaler.Spec.ScaleToZeroConfig.ActivationScale
+		}
+		if scaler.Spec.ScaleToZeroConfig.GracePeriod != nil {
+			ctx.scaleToZeroGrace = scaler.Spec.ScaleToZeroConfig.GracePeriod.Duration
+		}
+	}
+
 	// Parse per-metric target values
 	for _, ms := range scaler.Spec.MetricsSources {
 		if targetValue, err := strconv.ParseFloat(ms.TargetValue, 64); err == nil {
@@ -403,6 +419,11 @@ func (c *baseScalingContext) parseAnnotations(annotations map[string]string) {
 			c.activationScale = int32(scale)
 		}
 	}
+	if v, ok := annotations[types.ScaleToZeroGraceAnnotation]; ok {
+		if dur, err := time.ParseDuration(v); err == nil {
+			c.scaleToZeroGrace = dur
+		}
+	}
 }
 
 // Replica bounds implementation
@@ -437,6 +458,12 @@ func (c *baseScalingContext) SetInPanicMode(inPanic bool) { c.inPanicMode = inPa
 // Scale-to-zero implementation
 func (c *baseScalingContext) GetScaleToZero() bool      { return c.scaleToZero }
 func (c *baseScalingContext) GetActivationScale() int32 { return c.activationScale }
+func (c *baseScalingContext) GetScaleToZeroGrace() time.Duration {
+	if c.scaleToZeroGrace == 0 {
+		return DefaultScaleToZeroGrace
+	}
+	return c.scaleToZeroGrace
+}
 
 // Per-metric targets implementation
 func (c *baseScalingContext) GetTargetValueForMetric(metricName string) (float64, bool) {

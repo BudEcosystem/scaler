@@ -148,6 +148,32 @@ func (a *BudScalerAlgorithm) ComputeRecommendation(ctx context.Context, request 
 	// Step 6: Apply min/max constraints
 	rec.DesiredReplicas = a.applyConstraints(costRec, sctx.GetMinReplicas(), sctx.GetMaxReplicas())
 
+	// Step 6.5: Handle scale-to-zero with grace period
+	if sctx.GetScaleToZero() && rec.DesiredReplicas == 0 && request.CurrentReplicas > 0 {
+		gracePeriod := sctx.GetScaleToZeroGrace()
+		if request.ZeroDemandSince != nil {
+			elapsed := time.Since(*request.ZeroDemandSince)
+			if elapsed < gracePeriod {
+				// Not enough time at zero demand, keep at 1
+				rec.DesiredReplicas = 1
+				rec.Reason = fmt.Sprintf("Scale-to-zero grace period: %v remaining", gracePeriod-elapsed)
+			}
+		} else {
+			// First detection of zero demand, keep at 1 and start tracking
+			rec.DesiredReplicas = 1
+			rec.Reason = "Zero demand detected, starting grace period"
+		}
+	}
+
+	// Step 6.6: Apply activation scale when scaling from zero
+	if request.CurrentReplicas == 0 && rec.DesiredReplicas > 0 {
+		activationScale := sctx.GetActivationScale()
+		if activationScale > rec.DesiredReplicas {
+			rec.DesiredReplicas = activationScale
+			rec.Reason += fmt.Sprintf(" (activation scale: %d)", activationScale)
+		}
+	}
+
 	// Step 7: Apply scaling policies (limit rate of change)
 	if rec.DesiredReplicas > request.CurrentReplicas {
 		rec.DesiredReplicas = ApplyScaleUpPolicies(request.CurrentReplicas, rec.DesiredReplicas, sctx)
@@ -328,8 +354,13 @@ func (a *BudScalerAlgorithm) calculateDesiredForMetric(currentValue, targetValue
 		}
 	}
 
-	if desired < 1 {
-		desired = 1
+	// Apply minimum based on scale-to-zero configuration
+	minAllowed := int32(1)
+	if sctx.GetScaleToZero() && sctx.GetMinReplicas() == 0 {
+		minAllowed = 0
+	}
+	if desired < minAllowed {
+		desired = minAllowed
 	}
 
 	return desired
@@ -375,9 +406,13 @@ func (a *BudScalerAlgorithm) calculateGPUBasedRecommendation(request ScalingRequ
 	desiredFloat := float64(request.CurrentReplicas) * ratio
 	desired := int32(math.Ceil(desiredFloat))
 
-	// Apply constraints
-	if desired < 1 {
-		desired = 1
+	// Apply minimum based on scale-to-zero configuration
+	minAllowed := int32(1)
+	if sctx.GetScaleToZero() && sctx.GetMinReplicas() == 0 {
+		minAllowed = 0
+	}
+	if desired < minAllowed {
+		desired = minAllowed
 	}
 
 	return desired
@@ -461,8 +496,8 @@ func (a *BudScalerAlgorithm) applyPredictionAdjustment(desired int32, request Sc
 	adjustedFloat := float64(desired)*(1-weight) + float64(predictedReplicas)*weight
 	adjusted := int32(math.Round(adjustedFloat))
 
-	if adjusted < 1 {
-		adjusted = 1
+	if adjusted < 0 {
+		adjusted = 0
 	}
 
 	klog.V(5).InfoS("Applied prediction adjustment",

@@ -47,7 +47,20 @@ func NewDefaultMetricCollector(factory MetricFetcherFactory, aggregator *aggrega
 // CollectMetrics collects metrics from all pods and returns a snapshot.
 func (c *DefaultMetricCollector) CollectMetrics(ctx context.Context, pods []corev1.Pod, source scalerv1alpha1.MetricSource) (*types.MetricSnapshot, error) {
 	if len(pods) == 0 {
-		return nil, fmt.Errorf("no pods to collect metrics from")
+		// External sources can still be collected without pods
+		if IsExternalSource(source.MetricSourceType) {
+			return c.collectExternalMetrics(ctx, pods, source)
+		}
+		// For pod-based sources, return empty snapshot (zero demand indicator)
+		return &types.MetricSnapshot{
+			Values:    make(map[string]types.MetricValue),
+			Timestamp: time.Now(),
+			Average:   0,
+			Sum:       0,
+			Min:       0,
+			Max:       0,
+			Count:     0,
+		}, nil
 	}
 
 	// Check if this is an external source
