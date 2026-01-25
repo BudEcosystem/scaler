@@ -170,7 +170,7 @@ func (a *BudScalerAlgorithm) ComputeRecommendation(ctx context.Context, request 
 		activationScale := sctx.GetActivationScale()
 		if activationScale > rec.DesiredReplicas {
 			rec.DesiredReplicas = activationScale
-			rec.Reason += fmt.Sprintf(" (activation scale: %d)", activationScale)
+			rec.Reason = fmt.Sprintf("Scaling from zero to activation scale %d", activationScale)
 		}
 	}
 

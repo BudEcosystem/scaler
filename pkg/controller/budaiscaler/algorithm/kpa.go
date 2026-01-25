@@ -150,6 +150,7 @@ func (a *KPAAlgorithm) ComputeRecommendation(ctx context.Context, request Scalin
 		activationScale := sctx.GetActivationScale()
 		if activationScale > rec.DesiredReplicas {
 			rec.DesiredReplicas = activationScale
+			rec.Reason = fmt.Sprintf("Scaling from zero to activation scale %d", activationScale)
 		}
 	}
 
