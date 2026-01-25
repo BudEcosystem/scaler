@@ -153,6 +153,7 @@ func (a *AutoScaler) Scale(ctx context.Context, scaler *scalerv1alpha1.BudAIScal
 		StartingPodCount: startingPodCount,
 		MetricSnapshots:  metricSnapshots,
 		ScalingContext:   scalingCtx,
+		ZeroDemandSince:  a.getZeroDemandSince(scaler),
 	}
 
 	klog.V(4).InfoS("Pod counts", "scaler", scaler.Name,
@@ -746,4 +747,13 @@ func (a *AutoScaler) GetPatternAdjustment(ctx context.Context, scaler *scalerv1a
 func (a *AutoScaler) CleanupLearningSystem(scaler *scalerv1alpha1.BudAIScaler) {
 	key := scaler.Namespace + "/" + scaler.Name
 	delete(a.learningSystems, key)
+}
+
+// getZeroDemandSince returns the time when zero demand was first detected.
+func (a *AutoScaler) getZeroDemandSince(scaler *scalerv1alpha1.BudAIScaler) *time.Time {
+	if scaler.Status.ZeroDemandSince != nil {
+		t := scaler.Status.ZeroDemandSince.Time
+		return &t
+	}
+	return nil
 }

@@ -102,6 +102,10 @@ type BudAIScalerSpec struct {
 	// Behavior configures the scaling behavior for scale up and scale down.
 	// +optional
 	Behavior *ScalingBehavior `json:"behavior,omitempty"`
+
+	// ScaleToZeroConfig configures scale-to-zero behavior.
+	// +optional
+	ScaleToZeroConfig *ScaleToZeroConfig `json:"scaleToZeroConfig,omitempty"`
 }
 
 // ScalingStrategyType defines the type of scaling algorithm.
@@ -488,6 +492,25 @@ type StartingPodsConfig struct {
 	BypassGateOnPanic *bool `json:"bypassGateOnPanic,omitempty"`
 }
 
+// ScaleToZeroConfig configures scale-to-zero behavior.
+type ScaleToZeroConfig struct {
+	// Enabled turns on scale-to-zero behavior.
+	// +optional
+	// +kubebuilder:default=false
+	Enabled bool `json:"enabled,omitempty"`
+
+	// ActivationScale is the number of replicas to scale to when waking from zero.
+	// +optional
+	// +kubebuilder:default=1
+	// +kubebuilder:validation:Minimum=1
+	ActivationScale *int32 `json:"activationScale,omitempty"`
+
+	// GracePeriod is the duration to wait with zero demand before scaling to zero.
+	// +optional
+	// +kubebuilder:default="5m"
+	GracePeriod *metav1.Duration `json:"gracePeriod,omitempty"`
+}
+
 // ScalingRules defines rules for scaling in a particular direction.
 type ScalingRules struct {
 	// StabilizationWindowSeconds is the number of seconds to look back
@@ -564,6 +587,11 @@ type BudAIScalerStatus struct {
 	// MultiClusterStatus contains federation status.
 	// +optional
 	MultiClusterStatus *MultiClusterStatus `json:"multiClusterStatus,omitempty"`
+
+	// ZeroDemandSince tracks when zero demand was first detected.
+	// Used for scale-to-zero grace period calculation.
+	// +optional
+	ZeroDemandSince *metav1.Time `json:"zeroDemandSince,omitempty"`
 }
 
 // ScalingDecision records a single scaling decision.

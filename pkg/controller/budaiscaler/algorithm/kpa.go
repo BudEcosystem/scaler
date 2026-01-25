@@ -130,6 +130,30 @@ func (a *KPAAlgorithm) ComputeRecommendation(ctx context.Context, request Scalin
 	// Apply min/max constraints
 	rec.DesiredReplicas = a.applyConstraints(maxDesired, sctx.GetMinReplicas(), sctx.GetMaxReplicas())
 
+	// Handle scale-to-zero with grace period
+	if sctx.GetScaleToZero() && rec.DesiredReplicas == 0 && request.CurrentReplicas > 0 {
+		gracePeriod := sctx.GetScaleToZeroGrace()
+		if request.ZeroDemandSince != nil {
+			elapsed := time.Since(*request.ZeroDemandSince)
+			if elapsed < gracePeriod {
+				// Not enough time at zero demand, keep at 1
+				rec.DesiredReplicas = 1
+			}
+		} else {
+			// First detection of zero demand, keep at 1 and start tracking
+			rec.DesiredReplicas = 1
+		}
+	}
+
+	// Apply activation scale when scaling from zero
+	if request.CurrentReplicas == 0 && rec.DesiredReplicas > 0 {
+		activationScale := sctx.GetActivationScale()
+		if activationScale > rec.DesiredReplicas {
+			rec.DesiredReplicas = activationScale
+			rec.Reason = fmt.Sprintf("Scaling from zero to activation scale %d", activationScale)
+		}
+	}
+
 	// Apply scaling policies (limit rate of change)
 	if rec.DesiredReplicas > request.CurrentReplicas && !inPanicMode {
 		rec.DesiredReplicas = ApplyScaleUpPolicies(request.CurrentReplicas, rec.DesiredReplicas, sctx)
@@ -265,9 +289,13 @@ func (a *KPAAlgorithm) calculateDesiredReplicas(
 		}
 	}
 
-	// Ensure at least 1 replica
-	if desired < 1 {
-		desired = 1
+	// Apply minimum based on scale-to-zero configuration
+	minAllowed := int32(1)
+	if sctx.GetScaleToZero() && sctx.GetMinReplicas() == 0 {
+		minAllowed = 0
+	}
+	if desired < minAllowed {
+		desired = minAllowed
 	}
 
 	return desired, inPanicMode

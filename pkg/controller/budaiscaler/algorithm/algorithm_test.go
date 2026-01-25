@@ -18,6 +18,7 @@ package algorithm
 
 import (
 	"testing"
+	"time"
 
 	scalerv1alpha1 "github.com/BudEcosystem/scaler/api/scaler/v1alpha1"
 )
@@ -43,6 +44,10 @@ type mockScalingContext struct {
 	maxStartingPods       int32
 	maxStartingPodPercent int32
 	bypassGateOnPanic     bool
+	// Scale-to-zero config
+	scaleToZero      bool
+	activationScale  int32
+	scaleToZeroGrace time.Duration
 }
 
 func (m *mockScalingContext) GetMinReplicas() int32                 { return m.minReplicas }
@@ -73,6 +78,14 @@ func (m *mockScalingContext) GetStartingPodWeight() float64   { return m.startin
 func (m *mockScalingContext) GetMaxStartingPods() int32       { return m.maxStartingPods }
 func (m *mockScalingContext) GetMaxStartingPodPercent() int32 { return m.maxStartingPodPercent }
 func (m *mockScalingContext) GetBypassGateOnPanic() bool      { return m.bypassGateOnPanic }
+func (m *mockScalingContext) GetScaleToZero() bool            { return m.scaleToZero }
+func (m *mockScalingContext) GetActivationScale() int32       { return m.activationScale }
+func (m *mockScalingContext) GetScaleToZeroGrace() time.Duration {
+	if m.scaleToZeroGrace == 0 {
+		return 5 * time.Minute
+	}
+	return m.scaleToZeroGrace
+}
 
 func TestApplyScaleUpPolicies(t *testing.T) {
 	tests := []struct {
@@ -249,12 +262,12 @@ func TestApplyScaleDownPolicies(t *testing.T) {
 			expected:        8, // desired is within limit
 		},
 		{
-			name:            "ensure minimum 1 replica",
+			name:            "allow scale to 0 when policy permits",
 			currentReplicas: 2,
 			desiredReplicas: 0,
 			policies:        []scalerv1alpha1.ScalingPolicy{{Type: scalerv1alpha1.PodsScalingPolicy, Value: 10, PeriodSeconds: 60}},
 			selectPolicy:    scalerv1alpha1.MaxChangePolicySelect,
-			expected:        1, // minimum 1 replica
+			expected:        0, // scale-to-zero now allowed by policy
 		},
 	}
 

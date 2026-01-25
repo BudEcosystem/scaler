@@ -299,6 +299,20 @@ func (r *BudAIScalerReconciler) reconcileCustomScaler(ctx context.Context, scale
 	scaler.Status.ActualScale = result.DesiredReplicas
 	scaler.Status.DesiredScale = result.DesiredReplicas
 
+	// Track zero demand state for grace period
+	if result.Recommendation != nil {
+		if result.Recommendation.DesiredReplicas == 0 && result.CurrentReplicas > 0 {
+			// Entering zero demand state
+			if scaler.Status.ZeroDemandSince == nil {
+				zeroDemandTimestamp := metav1.Now()
+				scaler.Status.ZeroDemandSince = &zeroDemandTimestamp
+			}
+		} else if result.Recommendation.DesiredReplicas > 0 {
+			// Exiting zero demand state
+			scaler.Status.ZeroDemandSince = nil
+		}
+	}
+
 	if result.Scaled {
 		scaler.Status.LastScaleTime = &now
 

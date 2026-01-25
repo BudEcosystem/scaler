@@ -70,6 +70,10 @@ type ScalingRequest struct {
 	// LastScaleTime is when scaling last occurred.
 	LastScaleTime *time.Time
 
+	// ZeroDemandSince tracks when zero demand was first detected.
+	// Used for scale-to-zero grace period calculation.
+	ZeroDemandSince *time.Time
+
 	// ScalingContext provides scaling configuration.
 	ScalingContext ScalingContextProvider
 }
@@ -95,6 +99,10 @@ type ScalingContextProvider interface {
 	GetMaxStartingPods() int32
 	GetMaxStartingPodPercent() int32
 	GetBypassGateOnPanic() bool
+	// Scale-to-zero configuration
+	GetScaleToZero() bool
+	GetActivationScale() int32
+	GetScaleToZeroGrace() time.Duration
 }
 
 // ScalingRecommendation contains the result of a scaling decision.
@@ -253,8 +261,8 @@ func ApplyScaleDownPolicies(currentReplicas, desiredReplicas int32, sctx Scaling
 	}
 
 	minReplicas := currentReplicas - maxAllowed
-	if minReplicas < 1 {
-		minReplicas = 1
+	if minReplicas < 0 {
+		minReplicas = 0
 	}
 	if desiredReplicas < minReplicas {
 		return minReplicas
