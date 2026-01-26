@@ -203,10 +203,6 @@ func (r *BudAIScalerReconciler) validateScaler(scaler *scalerv1alpha1.BudAIScale
 		return fmt.Errorf("at least one metric source is required")
 	}
 
-	if scaler.Spec.MaxReplicas < 1 {
-		return fmt.Errorf("maxReplicas must be at least 1")
-	}
-
 	minReplicas := int32(1)
 	if scaler.Spec.MinReplicas != nil {
 		minReplicas = *scaler.Spec.MinReplicas
