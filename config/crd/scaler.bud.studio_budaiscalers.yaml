@@ -357,9 +357,11 @@ spec:
                     type: boolean
                 type: object
               maxReplicas:
-                description: MaxReplicas is the maximum number of replicas.
+                description: |-
+                  MaxReplicas is the maximum number of replicas.
+                  Set to 0 to completely disable the workload and free all resources.
                 format: int32
-                minimum: 1
+                minimum: 0
                 type: integer
               metricsSources:
                 description: |-

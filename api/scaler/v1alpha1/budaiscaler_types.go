@@ -63,8 +63,9 @@ type BudAIScalerSpec struct {
 	MinReplicas *int32 `json:"minReplicas,omitempty"`
 
 	// MaxReplicas is the maximum number of replicas.
+	// Set to 0 to completely disable the workload and free all resources.
 	// +kubebuilder:validation:Required
-	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Minimum=0
 	MaxReplicas int32 `json:"maxReplicas"`
 
 	// ScalingStrategy defines the algorithm to use for scaling decisions.
